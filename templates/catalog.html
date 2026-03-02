@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Edit Catalog</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+  <style>
+    body {
+      background: #f9fafb;
+      font-family: 'Segoe UI', sans-serif;
+    }
+    .card {
+      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+      border-radius: 10px;
+      border: none;
+    }
+    .table-sm td, .table-sm th {
+      padding: 0.25rem 0.5rem;
+      font-size: 0.85rem;
+    }
+    .catalog-pane {
+      background: #ffffff;
+      border-radius: 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      padding: 15px;
+      height: 85vh;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body class="p-4">
+
+  <div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h2>🧩 Edit Database Catalog</h2>
+      <a href="/query" class="btn btn-outline-secondary">🔍 Go to Query Page</a>
+    </div>
+
+    <div class="row">
+      <!-- 🧱 LEFT SIDE: Catalog Editor -->
+      <div class="col-md-8">
+        <div class="card p-4 mb-4">
+          <h4>📋 Catalog Editor</h4>
+          <p class="text-muted">Add or modify tables, attributes, and their properties.</p>
+
+          <form id="catalogForm">
+            <div id="tablesContainer" class="mb-4"></div>
+
+            <div class="border p-3 mb-3 rounded">
+              <h5>Add Table</h5>
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <input type="text" id="tableName" class="form-control w-auto" placeholder="Table name">
+                <input type="number" id="tableRows" class="form-control w-auto" placeholder="# Rows">
+                <button type="button" class="btn btn-success" onclick="addTable()">Add Table</button>
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-primary" onclick="saveCatalog()">💾 Save Catalog</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 📘 RIGHT SIDE: Catalog Summary -->
+      <div class="col-md-4">
+        <div id="catalogSummary" class="catalog-pane">
+          <h5>📚 Catalog Summary</h5>
+          <hr>
+          {% if catalog_dict %}
+            {% for table_name, table_info in catalog_dict.items() %}
+            <div class="mb-3">
+              <strong>{{ table_name }}</strong> 
+              <span class="text-muted">({{ table_info.rows }} rows)</span>
+              {% if table_info.columns %}
+              <table class="table table-sm table-bordered mt-2">
+                <thead class="table-light">
+                  <tr>
+                    <th>Attr</th>
+                    <th>Distinct</th>
+                    <th>Min</th>
+                    <th>Max</th>
+                    <th>Size</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for col_name, col_data in table_info.columns.items() %}
+                  <tr>
+                    <td>{{ col_name }}</td>
+                    <td>{{ col_data.distinct }}</td>
+                    <td>{{ col_data.min }}</td>
+                    <td>{{ col_data.max }}</td>
+                    <td>{{ col_data.size }}</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+              {% else %}
+                <p class="text-muted small">No columns found.</p>
+              {% endif %}
+            </div>
+            {% endfor %}
+          {% else %}
+            <p class="text-muted">No catalog data available yet. Add tables on the left.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <input type="hidden" id="catalogData">
+
+  <script>
+    let tables = JSON.parse('{{ saved_catalog | safe }}' || '[]');
+
+    function addTable() {
+      const name = document.getElementById("tableName").value.trim();
+      const rows = parseInt(document.getElementById("tableRows").value);
+      if (!name || !rows) return alert("Please enter valid table name and rows.");
+      tables.push({ name, rows, columns: [] });
+      renderTables();
+      updateSummary();
+
+    }
+
+    function addColumn(ti) {
+      tables[ti].columns.push({ name: "", distinct: "", min: "", max: "", size: "" });
+      renderTables();
+      updateSummary();
+
+    }
+
+    function updateColumn(ti, ci, field, val) {
+      tables[ti].columns[ci][field] = val;
+      updateSummary();
+
+    }
+
+    function deleteColumn(ti, ci) {
+      tables[ti].columns.splice(ci, 1);
+      renderTables();
+      updateSummary();
+
+    }
+
+    function deleteTable(i) {
+      tables.splice(i, 1);
+      renderTables();
+      updateSummary();
+
+    }
+    function updatePI(ti, attr) {
+      tables[ti].PI = { attr: attr, height: tables[ti].PI?.height || "" };
+      updateSummary();
+
+    }
+
+    function updatePIHeight(ti, val) {
+      if (!tables[ti].PI) tables[ti].PI = {};
+      tables[ti].PI.height = parseInt(val);
+      updateSummary();
+
+    }
+
+    function renderSIs(t, ti, columnOptions) {
+      if (!t.SI || Object.keys(t.SI).length === 0) return "";
+      let html = "";
+      for (const [attr, data] of Object.entries(t.SI)) {
+        const siHeight = data?.height || "";
+        html += `
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <select class="form-select w-auto" onchange="updateSIAttr(${ti}, '${attr}', this.value)">
+              <option value="">--Select Attribute--</option>
+              ${columnOptions.replace(
+                `value="${attr}"`,
+                `value="${attr}" selected`
+              )}
+            </select>
+            <input type="number" class="form-control w-auto" placeholder="Height"
+                  value="${siHeight}" onchange="updateSIHeight(${ti}, '${attr}', this.value)">
+            <button class="btn btn-sm btn-outline-danger" onclick="deleteSI(${ti}, '${attr}')">X</button>
+          </div>`;
+      }
+      return html;
+    }
+
+    function addSI(ti) {
+      if (!tables[ti].SI) tables[ti].SI = {};
+      const key = "tempSI_" + Date.now(); // always unique key
+      tables[ti].SI[key] = { height: "" };
+      renderTables();
+      updateSummary();
+
+    }
+
+    function deleteSI(ti, attr) {
+      if (tables[ti].SI && tables[ti].SI[attr]) {
+        delete tables[ti].SI[attr];
+      }
+      renderTables();
+      updateSummary();
+
+    }
+
+    function updateSIAttr(ti, oldAttr, newAttr) {
+      if (!tables[ti].SI) tables[ti].SI = {};
+
+      // Ignore invalid selections
+      if (!newAttr) return;
+
+      // Copy height from old key if exists
+      const oldData = tables[ti].SI[oldAttr] || {};
+      const height = oldData.height || "";
+
+      // Delete old key and replace with new
+      delete tables[ti].SI[oldAttr];
+
+      // Prevent duplicates: if the newAttr already exists, merge height
+      tables[ti].SI[newAttr] = { height: height };
+
+      renderTables(); // refresh UI immediately
+      updateSummary();
+
+    }
+
+
+    function updateSIHeight(ti, attr, val) {
+      if (!tables[ti].SI) tables[ti].SI = {};
+      if (!tables[ti].SI[attr]) tables[ti].SI[attr] = {};
+      const parsedVal = parseInt(val);
+      tables[ti].SI[attr].height = isNaN(parsedVal) ? "" : parsedVal;
+      updateSummary();
+
+    }
+  
+    function renderTables() {
+      const c = document.getElementById("tablesContainer");
+      c.innerHTML = "";
+      tables.forEach((t, i) => {
+        const columnOptions = t.columns
+          .map(col => `<option value="${col.name}">${col.name}</option>`)
+          .join("");
+
+        // Preselected Primary Index values
+        const piAttr = t.PI?.attr || "";
+        const piHeight = t.PI?.height || "";
+
+        c.innerHTML += `
+          <div class="card p-3 mb-3">
+            <h5>${t.name} (${t.rows} rows)</h5>
+            ${renderColumns(t, i)}
+
+            <!-- 🏁 Primary Index Section -->
+            <div class="mt-3 border-top pt-2">
+              <h6>Primary Index</h6>
+              <div class="d-flex align-items-center gap-2">
+                <select class="form-select w-auto" onchange="updatePI(${i}, this.value)">
+                  <option value="">--Select Attribute--</option>
+                  ${columnOptions.replace(
+                    `value="${piAttr}"`,
+                    `value="${piAttr}" selected`
+                  )}
+                </select>
+                <input type="number" class="form-control w-auto" placeholder="Height"
+                      value="${piHeight}" onchange="updatePIHeight(${i}, this.value)">
+              </div>
+            </div>
+
+            <!-- 🧮 Secondary Index Section -->
+            <div class="mt-3 border-top pt-2">
+              <h6>Secondary Indexes</h6>
+              <div id="siContainer${i}">
+                ${renderSIs(t, i, columnOptions)}
+              </div>
+              <button class="btn btn-sm btn-outline-success mt-2" onclick="addSI(${i})">+ Add SI</button>
+            </div>
+
+            <button class="btn btn-sm btn-outline-success mt-3" onclick="addColumn(${i})">+ Add Column</button>
+            <button class="btn btn-sm btn-outline-danger mt-3 float-end" onclick="deleteTable(${i})">Delete Table</button>
+          </div>
+        `;
+      });
+    }
+
+
+
+    function renderColumns(t, ti) {
+      if (!t.columns.length) return `<p class="text-muted">No columns yet.</p>`;
+      let html = `
+        <table class="table table-sm table-bordered mt-2">
+          <thead><tr>
+            <th>Name</th><th>Distinct</th><th>Min</th><th>Max</th><th>Size</th><th></th>
+          </tr></thead><tbody>`;
+      t.columns.forEach((c, ci) => {
+        html += `
+          <tr>
+            <td><input value="${c.name}" class="form-control" onchange="updateColumn(${ti}, ${ci}, 'name', this.value)"></td>
+            <td><input value="${c.distinct}" class="form-control" onchange="updateColumn(${ti}, ${ci}, 'distinct', this.value)"></td>
+            <td><input value="${c.min}" class="form-control" onchange="updateColumn(${ti}, ${ci}, 'min', this.value)"></td>
+            <td><input value="${c.max}" class="form-control" onchange="updateColumn(${ti}, ${ci}, 'max', this.value)"></td>
+            <td><input value="${c.size}" class="form-control" onchange="updateColumn(${ti}, ${ci}, 'size', this.value)"></td>
+            <td><button class="btn btn-sm btn-outline-danger" onclick="deleteColumn(${ti}, ${ci})">X</button></td>
+          </tr>`;
+      });
+      html += "</tbody></table>";
+      return html;
+    }
+
+    function saveCatalog() {
+      // --- Sync all UI data into tables[] safely ---
+      document.querySelectorAll(".card").forEach((card, ti) => {
+        const tableNameInput = card.querySelector(".table-name");
+        const rowInput = card.querySelector(".row-count");
+        const tableName = tableNameInput?.value?.trim();
+        const rows = parseInt(rowInput?.value || 0);
+
+        // Skip completely empty / placeholder tables
+        if (!tableName) return;
+
+        // Initialize table if not exists
+        if (!tables[ti]) tables[ti] = { name: tableName, rows: rows, columns: {}, PI: {}, SI: {} };
+
+        // Keep previous data if user didn’t modify rows
+        if (rows > 0) tables[ti].rows = rows;
+
+        // --- Sync columns ---
+        const colGroups = card.querySelectorAll(".col-group");
+        const newCols = {};
+        colGroups.forEach(group => {
+          const name = group.querySelector(".col-name")?.value?.trim();
+          const distinct = parseInt(group.querySelector(".col-distinct")?.value || 0);
+          const min = parseInt(group.querySelector(".col-min")?.value || 0);
+          const max = parseInt(group.querySelector(".col-max")?.value || 0);
+          const size = parseInt(group.querySelector(".col-size")?.value || 0);
+          if (name) newCols[name] = { distinct, min, max, size };
+        });
+
+        // Only update if user actually entered columns
+        if (Object.keys(newCols).length > 0) {
+          tables[ti].columns = newCols;
+        }
+
+        // --- Sync Primary Index ---
+        const piSelect = card.querySelector(".pi-select");
+        const piHeight = card.querySelector(".pi-height");
+        if (piSelect && piSelect.value.trim() !== "") {
+          tables[ti].PI = {
+            attr: piSelect.value.trim(),
+            height: parseInt(piHeight?.value || 0)
+          };
+        }
+
+        // --- Sync Secondary Indexes ---
+        const siContainers = card.querySelectorAll("[id^=siContainer]");
+        const newSIs = {};
+        siContainers.forEach(container => {
+          const siGroups = container.querySelectorAll(".si-group");
+          siGroups.forEach(group => {
+            const attr = group.querySelector(".si-select")?.value?.trim();
+            const height = parseInt(group.querySelector(".si-height")?.value || 0);
+            if (attr) newSIs[attr] = { height };
+          });
+        });
+
+        // Only update SI if there’s valid data
+        if (Object.keys(newSIs).length > 0) {
+          tables[ti].SI = { ...(tables[ti].SI || {}), ...newSIs };
+        }
+      });
+
+      // --- Filter out empty tables before sending to backend ---
+      const validTables = tables.filter(
+        t => t.name && (t.rows > 0 || Object.keys(t.columns || {}).length > 0)
+      );
+
+      // --- Send updated catalog to backend ---
+      const data = JSON.stringify(validTables);
+      fetch("/catalog", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Requested-With": "XMLHttpRequest"
+        },
+        body: "catalog_data=" + encodeURIComponent(data)
+      })
+        .then(res => res.json())
+        .then(json => {
+          if (json.status === "ok") {
+            console.log("✅ Catalog saved successfully");
+            updateSummary(json.catalog);
+          } else {
+            console.error("❌ Save failed:", json.message);
+            alert("Error: " + json.message);
+          }
+        })
+        .catch(err => {
+          console.error("❌ Error saving catalog:", err);
+          alert("Network error saving catalog.");
+        });
+    }
+
+
+
+
+    function convertTablesToCatalog() {
+      const result = {};
+      tables.forEach(t => {
+        const tableData = {
+          rows: t.rows || 0,
+          columns: {},
+          PI: t.PI || {},
+          SI: t.SI || {}
+        };
+
+        (t.columns || []).forEach(c => {
+          tableData.columns[c.name] = {
+            distinct: c.distinct || 0,
+            min: c.min || "",
+            max: c.max || "",
+            size: c.size || 0
+          };
+        });
+
+        result[t.name] = tableData;
+      });
+      return result;
+    }
+
+
+    function updateSummary(catalog) {
+      const summary = document.getElementById("catalogSummary");
+      let html = "";
+
+      // If no catalog provided, use the local tables array
+      const data = catalog || convertTablesToCatalog();
+
+      if (!data || Object.keys(data).length === 0) {
+        summary.innerHTML = `<p class="text-muted">No catalog data available yet. Add tables on the left.</p>`;
+        return;
+      }
+
+      html += `<h5>📚 Catalog Summary</h5><hr>`;
+      for (const [t, info] of Object.entries(data)) {
+        html += `<div class="mb-3">
+          <strong>${t}</strong> <span class="text-muted">(${info.rows} rows)</span>
+          <table class="table table-sm table-bordered mt-2">
+            <thead class="table-light">
+              <tr><th>Attr</th><th>Distinct</th><th>Min</th><th>Max</th><th>Size</th></tr>
+            </thead>
+            <tbody>`;
+
+        for (const [cname, cinfo] of Object.entries(info.columns || {})) {
+          html += `<tr>
+            <td>${cname}</td>
+            <td>${cinfo.distinct || ""}</td>
+            <td>${cinfo.min || ""}</td>
+            <td>${cinfo.max || ""}</td>
+            <td>${cinfo.size || ""}</td>
+          </tr>`;
+        }
+
+        html += `</tbody></table>`;
+
+        // 🏁 Primary Index Info
+        if (info.PI && info.PI.attr) {
+          html += `<p><strong>🏁 Primary Index:</strong> ${info.PI.attr} (Height: ${info.PI.height || "N/A"})</p>`;
+        }
+
+        // 🧮 Secondary Index Info
+        if (info.SI && Object.keys(info.SI).length > 0) {
+          // Filter out placeholders (e.g. "tempSI_...")
+          const validSIs = Object.entries(info.SI).filter(([attr]) => !attr.startsWith("tempSI_"));
+
+          if (validSIs.length > 0) {
+            html += `<p><strong>🧮 Secondary Indexes:</strong></p><ul>`;
+            for (const [attr, si_data] of validSIs) {
+              const height = (si_data && si_data.height !== undefined && si_data.height !== "")
+                ? si_data.height
+                : "N/A";
+              html += `<li>${attr} (Height: ${height})</li>`;
+            }
+            html += `</ul>`;
+          }
+        }
+
+      summary.innerHTML = html;
+    }
+  }
+
+
+    renderTables();
+  </script>
+</body>
+</html>

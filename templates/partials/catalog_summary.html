@@ -1,0 +1,41 @@
+<!-- 📘 Compact Catalog Summary -->
+<div id="catalogSummary" class="mb-4">
+  {% if catalog_dict %}
+    <h4>📚 Catalog Summary</h4>
+    <hr>
+    {% for table_name, table_info in catalog_dict.items() %}
+      <div class="mb-3">
+        <strong>{{ table_name }}</strong> 
+        <span class="text-muted">({{ table_info.rows }} rows)</span>
+        {% if table_info.columns %}
+        <table class="table table-sm table-bordered mt-2">
+          <thead class="table-light">
+            <tr>
+              <th>Attr</th>
+              <th>Distinct</th>
+              <th>Min</th>
+              <th>Max</th>
+              <th>Size</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for col_name, col_data in table_info.columns.items() %}
+            <tr>
+              <td>{{ col_name }}</td>
+              <td>{{ col_data.distinct }}</td>
+              <td>{{ col_data.min }}</td>
+              <td>{{ col_data.max }}</td>
+              <td>{{ col_data.size }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+          <p class="text-muted small">No columns found.</p>
+        {% endif %}
+      </div>
+    {% endfor %}
+  {% else %}
+    <p class="text-muted">No catalog data available yet. Add tables below.</p>
+  {% endif %}
+</div>
